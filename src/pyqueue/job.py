@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from enum import Enum
+from threading import Event
 from typing import Any
 from uuid import uuid7
 
@@ -25,3 +26,10 @@ class Job:
         self.kwargs: dict[str, Any] = kwargs
         self.result: Any | None = None
         self.error: Exception | None = None
+        self._done = Event()
+
+    def mark_done(self) -> None:
+        self._done.set()
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self._done.wait(timeout)
