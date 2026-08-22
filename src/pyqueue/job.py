@@ -24,7 +24,7 @@ class Job:
         *args,
         **kwargs,
     ):
-        # self.id = uuid7()
+        self.id = uuid7()
         self.func = func
         self.status: JobStatus = JobStatus.PENDING
         self.args: tuple[Any, ...] = args
@@ -45,3 +45,38 @@ class Job:
 
     def is_cancel_requested(self) -> bool:
         return self._cancel_requested.is_set()
+
+
+class Future:
+    def __init__(self, job: Job):
+        self._job = job
+
+    @property
+    def status(self) -> JobStatus:
+        return self._job.status
+
+    def result(self, timeout: float | None = None) -> Any:
+        finished = self._job.wait(timeout)
+        if not finished:
+            raise TimeoutError
+        if self._job.status == JobStatus.FAILED:
+            if self._job.error is None:
+                raise RuntimeError(f"Job failed without an error: {self._job.error}")
+            raise self._job.error
+        if self._job.status == JobStatus.CANCELLED:
+            raise JobCancelledError
+        return self._job.result
+
+    def cancel(self) -> bool:
+        if self._job.status != JobStatus.PENDING:
+            return False
+
+        self._job.request_cancel()
+        return True
+
+    def done(self) -> bool:
+        return self._job.status in (
+            JobStatus.CANCELLED,
+            JobStatus.FAILED,
+            JobStatus.COMPLETED,
+        )
