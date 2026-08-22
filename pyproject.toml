@@ -7,7 +7,9 @@ authors = [
     { name = "Maciej Kowalski", email = "maciej.ko1444@gmail.com" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "pytest>=9.1.1",
+]
 
 [project.scripts]
 pyqueue = "pyqueue:main"
