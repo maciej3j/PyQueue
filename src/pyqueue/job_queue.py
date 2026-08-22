@@ -3,7 +3,7 @@ from queue import Queue, ShutDown
 from typing import Any
 from uuid import UUID
 
-from pyqueue.job import Job, JobStatus
+from pyqueue.job import Job, JobCancelledError, JobStatus
 
 
 class JobQueue:
@@ -43,6 +43,7 @@ class JobQueue:
         job = self.get_job(job_id)
         if job is None:
             raise ValueError(f"Job {job_id} does not exist")
+
         finished = job.wait(timeout)
         if not finished:
             raise TimeoutError
@@ -51,4 +52,26 @@ class JobQueue:
             if job.error is None:
                 raise RuntimeError("Job failed without an error")
             raise job.error
+
+        if job.status == JobStatus.CANCELLED:
+            raise JobCancelledError
+
         return job.result
+
+    def cancel(self, job_id: UUID) -> bool:
+        job = self.get_job(job_id)
+        if job is None:
+            raise ValueError(f"Job {job_id} does not exist")
+
+        if job.status == JobStatus.PENDING:
+            job.request_cancel()
+            return True
+        elif job.status in (
+            JobStatus.CANCELLED,
+            JobStatus.COMPLETED,
+            JobStatus.RUNNING,
+            JobStatus.FAILED,
+        ):
+            return False
+
+        raise RuntimeError(f"Kaboom with job {job_id}")
