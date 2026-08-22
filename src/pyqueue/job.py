@@ -29,43 +29,48 @@ class Job:
         self.args: tuple[Any, ...] = args
         self.kwargs: dict[str, Any] = kwargs
 
-        self.status: JobStatus = JobStatus.PENDING
         self.result: Any | None = None
         self.error: Exception | None = None
 
         self._done = Event()
         self._state_lock = Lock()
+        self._status: JobStatus = JobStatus.PENDING
+
+    @property
+    def status(self) -> JobStatus:
+        with self._state_lock:
+            return self._status
 
     def try_start(self) -> bool:
         with self._state_lock:
-            if self.status != JobStatus.PENDING:
+            if self._status != JobStatus.PENDING:
                 return False
-            self.status = JobStatus.RUNNING
+            self._status = JobStatus.RUNNING
             return True
 
     def complete(self, result: Any) -> None:
         with self._state_lock:
-            if self.status != JobStatus.RUNNING:
-                raise RuntimeError(f"Cannot complete job with status: {self.status}")
+            if self._status != JobStatus.RUNNING:
+                raise RuntimeError(f"Cannot complete job with status: {self._status}")
             self.result = result
-            self.status = JobStatus.COMPLETED
+            self._status = JobStatus.COMPLETED
             self._done.set()
 
     def cancel(self) -> bool:
         with self._state_lock:
-            if self.status != JobStatus.PENDING:
+            if self._status != JobStatus.PENDING:
                 return False
-            self.status = JobStatus.CANCELLED
+            self._status = JobStatus.CANCELLED
             self._done.set()
             return True
 
     def fail(self, error: Exception) -> None:
         with self._state_lock:
-            if self.status != JobStatus.RUNNING:
-                raise RuntimeError(f"Cannot fail job with status: {self.status}")
+            if self._status != JobStatus.RUNNING:
+                raise RuntimeError(f"Cannot fail job with status: {self._status}")
 
             self.error = error
-            self.status = JobStatus.FAILED
+            self._status = JobStatus.FAILED
             self._done.set()
 
     def wait(self, timeout: float | None = None) -> bool:
