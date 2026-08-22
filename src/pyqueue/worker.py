@@ -1,6 +1,5 @@
 from threading import Thread
 
-from pyqueue.job import JobStatus
 from pyqueue.job_queue import JobQueue
 
 
@@ -23,19 +22,16 @@ class Worker:
             if job is None:
                 return
             try:
-                if job.is_cancel_requested():
-                    job.status = JobStatus.CANCELLED
+                if not job.try_start():
                     continue
 
-                job.status = JobStatus.RUNNING
                 try:
-                    job.result = job.func(*job.args, **job.kwargs)
-                    job.status = JobStatus.COMPLETED
+                    result = job.func(*job.args, **job.kwargs)
                 except Exception as err:  # noqa
-                    job.status = JobStatus.FAILED
-                    job.error = err
+                    job.fail(err)
+                else:
+                    job.complete(result)
             finally:
-                job.mark_done()
                 self.queue.mark_job_done()
 
     def join(self) -> None:

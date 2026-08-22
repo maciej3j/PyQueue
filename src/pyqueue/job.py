@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from enum import Enum
-from threading import Event
+from threading import Event, Lock
 from typing import Any
 from uuid import uuid7
 
@@ -26,25 +26,50 @@ class Job:
     ):
         self.id = uuid7()
         self.func = func
-        self.status: JobStatus = JobStatus.PENDING
         self.args: tuple[Any, ...] = args
         self.kwargs: dict[str, Any] = kwargs
+
+        self.status: JobStatus = JobStatus.PENDING
         self.result: Any | None = None
         self.error: Exception | None = None
-        self._done = Event()
-        self._cancel_requested = Event()
 
-    def mark_done(self) -> None:
-        self._done.set()
+        self._done = Event()
+        self._state_lock = Lock()
+
+    def try_start(self) -> bool:
+        with self._state_lock:
+            if self.status != JobStatus.PENDING:
+                return False
+            self.status = JobStatus.RUNNING
+            return True
+
+    def complete(self, result: Any) -> None:
+        with self._state_lock:
+            if self.status != JobStatus.RUNNING:
+                raise RuntimeError(f"Cannot complete job with status: {self.status}")
+            self.result = result
+            self.status = JobStatus.COMPLETED
+            self._done.set()
+
+    def cancel(self) -> bool:
+        with self._state_lock:
+            if self.status != JobStatus.PENDING:
+                return False
+            self.status = JobStatus.CANCELLED
+            self._done.set()
+            return True
+
+    def fail(self, error: Exception) -> None:
+        with self._state_lock:
+            if self.status != JobStatus.RUNNING:
+                raise RuntimeError(f"Cannot fail job with status: {self.status}")
+
+            self.error = error
+            self.status = JobStatus.FAILED
+            self._done.set()
 
     def wait(self, timeout: float | None = None) -> bool:
         return self._done.wait(timeout)
-
-    def request_cancel(self) -> None:
-        self._cancel_requested.set()
-
-    def is_cancel_requested(self) -> bool:
-        return self._cancel_requested.is_set()
 
 
 class Future:
@@ -68,11 +93,7 @@ class Future:
         return self._job.result
 
     def cancel(self) -> bool:
-        if self._job.status != JobStatus.PENDING:
-            return False
-
-        self._job.request_cancel()
-        return True
+        return self._job.cancel()
 
     def done(self) -> bool:
         return self._job.status in (
